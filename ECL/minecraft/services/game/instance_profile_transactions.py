@@ -62,7 +62,9 @@ class NativeProfileTarget:
         :return: 和资源目录使用同一模型的身份
         """
         info = directory.stat_information()
-        created_ns = info.st_ctime_ns if sys.platform == "win32" else directory.information().identity.created
+        if sys.platform == "win32":
+            return DirectoryIdentity.from_windows_stat(info)
+        created_ns = directory.information().identity.created
         return DirectoryIdentity(device=info.st_dev, inode=info.st_ino, created_ns=created_ns)
 
     def open(self, *, initialize: bool = False, admit: Callable[[], None] | None = None) -> None:

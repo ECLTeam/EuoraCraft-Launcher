@@ -55,6 +55,20 @@ class DirectoryIdentity(BaseModel):
     inode: StrictInt
     created_ns: StrictInt
 
+    @classmethod
+    def from_windows_stat(cls, info: os.stat_result) -> DirectoryIdentity:
+        """
+        按 Windows 的创建时间语义构造目录身份，供路径和固定句柄共同使用。
+
+        Python 3.12 起使用独立的创建时间字段。Python 3.11 的 Windows 状态结果
+        仍通过 st_ctime_ns 提供创建时间。
+
+        :param info: 普通目录路径或已固定目录句柄的状态结果
+        :return: 包含设备号、文件编号和创建时间的目录身份
+        """
+        created_ns: int = getattr(info, "st_birthtime_ns", info.st_ctime_ns)
+        return cls(device=info.st_dev, inode=info.st_ino, created_ns=created_ns)
+
 
 def directory_identity(directory_path: Path) -> DirectoryIdentity:
     """
@@ -74,20 +88,18 @@ def directory_identity(directory_path: Path) -> DirectoryIdentity:
         ):
             raise InstanceReadError("实例资源不是可验证的普通目录")
         if sys.platform == "win32":
-            created_ns = info.st_ctime_ns
-        else:
-            from ECL.utils.posix_file_native import PosixFiles
+            return DirectoryIdentity.from_windows_stat(info)
+        from ECL.utils.posix_file_native import PosixFiles
 
-            # 读取授权不得触发事务恢复；这里只打开只读句柄取得真实出生时间。
-            descriptor = os.open(directory_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
-            try:
-                identity = PosixFiles().information(descriptor).identity
-                if (identity.volume, identity.index) != (info.st_dev, info.st_ino):
-                    raise InstanceReadError("实例资源身份已经变化")
-                created_ns = identity.created
-            finally:
-                os.close(descriptor)
-        return DirectoryIdentity(device=info.st_dev, inode=info.st_ino, created_ns=created_ns)
+        # 读取授权不得触发事务恢复；这里只打开只读句柄取得真实出生时间。
+        descriptor = os.open(directory_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            identity = PosixFiles().information(descriptor).identity
+            if (identity.volume, identity.index) != (info.st_dev, info.st_ino):
+                raise InstanceReadError("实例资源身份已经变化")
+            return DirectoryIdentity(device=info.st_dev, inode=info.st_ino, created_ns=identity.created)
+        finally:
+            os.close(descriptor)
     except FileBoundaryError as exc:
         raise InstanceReadError("实例资源无法可靠识别", exc.error_code) from exc
     except OSError as exc:

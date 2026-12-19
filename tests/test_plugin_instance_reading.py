@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import stat
 import sys
 from types import SimpleNamespace
 
@@ -22,6 +23,23 @@ def test_directory_authorization_matches_opened_target_after_content_change(tmp_
         assert NativeProfileTarget.identity(directory) == identity
     finally:
         directory.close()
+
+
+@pytest.mark.parametrize("birthtime_ns", [100, None])
+def test_windows_path_and_directory_handle_use_the_same_creation_time(monkeypatch, tmp_path, birthtime_ns):
+    properties = {"st_mode": stat.S_IFDIR, "st_dev": 7, "st_ino": 8, "st_file_attributes": 0}
+    if birthtime_ns is not None:
+        properties["st_birthtime_ns"] = birthtime_ns
+    path_information = SimpleNamespace(**properties, st_ctime_ns=100)
+    handle_information = SimpleNamespace(**properties, st_ctime_ns=200 if birthtime_ns is not None else 100)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(type(tmp_path), "lstat", lambda _: path_information)
+
+    path_identity = directory_identity(tmp_path)
+    handle_identity = NativeProfileTarget.identity(SimpleNamespace(stat_information=lambda: handle_information))
+
+    assert path_identity.created_ns == 100
+    assert handle_identity == path_identity
 
 
 @pytest.mark.parametrize("result", [0, -1])
