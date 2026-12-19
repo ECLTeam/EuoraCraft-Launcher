@@ -255,9 +255,9 @@ def _exception_locations(entry: dict[str, object]) -> list[str]:
     return locations
 
 
-def _exceptions(value: object, today: date) -> dict[tuple[str, Finding], str]:
+def _exceptions(value: object, today: date, report_scope: str) -> dict[tuple[str, Finding], str]:
     """
-    校验例外的精确范围、有效期限和批准证据，不自动接受存量风险。
+    校验全表例外的结构、期限上限和批准证据，并验证当前报告范围内的生效日期。
     """
     result: dict[tuple[str, Finding], str] = {}
     for item in _array(value):
@@ -269,9 +269,11 @@ def _exceptions(value: object, today: date) -> dict[tuple[str, Finding], str]:
         limit = 7 if entry.get("risk") in ("critical", "high", "unknown") else 30
         if entry.get("risk") not in ("critical", "high", "unknown", "other"):
             raise GovernanceError("例外风险分类无效")
-        if not issued <= today <= expires or not 0 < (expires - issued).days <= limit:
-            raise GovernanceError("例外尚未生效、已过期或期限超出上限")
         scope = _text(entry.get("scope"))
+        if not 0 < (expires - issued).days <= limit:
+            raise GovernanceError("例外期限超出上限")
+        if scope == report_scope and not issued <= today <= expires:
+            raise GovernanceError("当前范围的例外尚未生效或已过期")
         disposition = _text(entry.get("disposition"))
         if disposition not in ("temporary", "manual-review"):
             raise GovernanceError("例外处置方式无效")
@@ -301,7 +303,7 @@ def check_report(report: AuditReport, exceptions: object, today: date) -> None:
     :param today: 用于到期校验的日期
     :raises GovernanceError: 发现未获批准、需人工复核或例外失效
     """
-    approved = _exceptions(exceptions, today)
+    approved = _exceptions(exceptions, today, report.scope)
     active = {(scope, finding): mode for (scope, finding), mode in approved.items() if scope == report.scope}
     observed = set(report.findings) | set(report.reviews)
     if any(finding not in observed for _, finding in active):

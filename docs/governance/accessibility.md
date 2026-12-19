@@ -34,4 +34,6 @@ axe 的 WCAG 2.0/2.1/2.2 A/AA 标签仅用于选择可自动执行的规则；�
 
 定位重绑：2026-11-08 处理 [#100](https://github.com/ECLTeam/EuoraCraft-Launcher/issues/100)，把例外定位改为语义锚点并固定扫描 UA，747 个待复核位置中确认违规为 0。证据与未覆盖范围见[本轮复核](accessibility-review-2026-11-08.md)；Linux 扫描结果须在推送后核对。
 
+例外复核：2026-12-19 扫描当前前端的 27 个场景，核对 668 个待复核位置并更新有效期。 [复核证据](accessibility-review-2026-12-19.md)
+
 既有证据入口包括前端 `LauncherTab.test.ts`、`SettingRow.test.ts`、`UpdateResultModal.test.ts`、`PluginPermissionsModal.test.ts`、`useGlobalModalStack.test.ts` 及 `tests/browser/`。组件测试不计算真实布局，不作为颜色、尺寸或滚动可达性的完整证据。

@@ -127,6 +127,16 @@ def test_unrelated_scope_exception_is_not_mistaken_for_stale():
     )
 
 
+def test_expired_accessibility_exception_blocks_only_its_own_scope():
+    today = date(2026, 10, 30)
+    scope = "frontend-accessibility"
+    expired = exception(scope=scope, approved_on="2026-10-21", expires_on="2026-10-28")
+
+    check_report(parse_report(envelope(), "python-windows-runtime"), [expired], today)
+    with pytest.raises(GovernanceError, match="已过期"):
+        check_report(AuditReport(scope, 1, ()), [expired], today)
+
+
 def test_pnpm_reports_use_ghsa_and_exact_installed_version():
     payload = {
         "metadata": {"dependencies": 1, "devDependencies": 0, "optionalDependencies": 0},
