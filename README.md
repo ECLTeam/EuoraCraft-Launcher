@@ -71,14 +71,14 @@
 
 ### 从源码运行
 
-需要 Python 3.11+、Node.js 22 与 pnpm 10：
+需要 uv、Node.js 22 与 pnpm 10。uv 默认使用 Python 3.12，项目最低支持 3.11。 [安装 uv](https://docs.astral.sh/uv/getting-started/installation/)
 
 ```bash
 git clone --recurse-submodules https://github.com/ECLTeam/EuoraCraft-Launcher.git
 cd EuoraCraft-Launcher
-pip install -e ".[dev]"
+uv sync --locked --extra dev
 cd frontend && pnpm install && pnpm build && cd ..
-python main.py
+uv run --locked --extra dev python main.py
 ```
 
 `frontend` 与 `ECL/minecraft/game` 是子模块，内部改动提交到各自仓库，主仓库只更新子模块指针。环境要求、提交流程与检查范围见[贡献指南](CONTRIBUTING.md)。

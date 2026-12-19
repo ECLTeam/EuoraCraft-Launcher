@@ -54,6 +54,7 @@
 | --- | --- |
 | [ADR-005：插件 API 版本契约与分域兼容承诺](ADR-005-plugin-api-version-contract.md) | 三版本维度、两时点协商、按域划分承诺强度 |
 | [ADR-006 关闭启动器时取消尚未移交的游戏启动](ADR-006-cancel-game-launch-on-desktop-exit.md) | 退出与游戏进程移交的顺序，以及 Windows 控制台行为 |
+| [ADR-007 用 uv 锁定后端开发依赖](ADR-007-uv-development-environment.md) | 本地开发、后端检查和 Python 审计共用锁文件 |
 
 ADR-001 至 ADR-004 现存于本目录根部，尚未迁入 `adr/`，随相关变更时一并登记与迁移；不得只按本表判断决策记录是否完整。
 

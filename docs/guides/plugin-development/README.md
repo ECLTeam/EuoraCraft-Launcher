@@ -32,7 +32,7 @@ Worker 隔离不是恶意 Python 的操作系统沙箱。宿主接口不限制 P
 
 示例插件已迁出主仓库，本章各页只说明接口与行为，不再附带示例源码。
 
-不要复制带真实凭据的账户文件或用户存档作为开发数据。可以使用 `python main.py --data-dir <独立测试目录>` 启动源码版本；需要热重载时追加 `--plugin-dev`，也可设置可选的 `plugins.development_mode`；具体优先级见[开发模式](development-mode.md)。
+不要复制带真实凭据的账户文件或用户存档作为开发数据。可以使用 `uv run --locked --extra dev python main.py --data-dir <独立测试目录>` 启动源码版本。需要热重载时追加 `--plugin-dev`，也可设置可选的 `plugins.development_mode`。 [开发模式](development-mode.md)
 
 ## 支持范围
 

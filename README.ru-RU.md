@@ -71,14 +71,14 @@
 
 ### Запуск из исходников
 
-Требуются Python 3.11+, Node.js 22 и pnpm 10:
+Требуются uv, Node.js 22 и pnpm 10. uv по умолчанию использует Python 3.12 для этого проекта. Минимальная поддерживаемая версия Python составляет 3.11. [Установить uv](https://docs.astral.sh/uv/getting-started/installation/)
 
 ```bash
 git clone --recurse-submodules https://github.com/ECLTeam/EuoraCraft-Launcher.git
 cd EuoraCraft-Launcher
-pip install -e ".[dev]"
+uv sync --locked --extra dev
 cd frontend && pnpm install && pnpm build && cd ..
-python main.py
+uv run --locked --extra dev python main.py
 ```
 
 `frontend` и `ECL/minecraft/game` — подмодули: изменения в них коммитятся в свои репозитории, а здесь обновляется только указатель подмодуля. Требования к окружению, порядок отправки изменений и список проверок — в [руководстве для контрибьюторов](CONTRIBUTING.md).

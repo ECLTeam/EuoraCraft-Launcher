@@ -67,7 +67,7 @@ class Plugin(BasePlugin):
 
 ## 3. 开启开发模式
 
-使用 `python main.py --plugin-dev` 启动，或手动加入可选配置 `plugins.development_mode: true` 后重启。启用插件并等待监听状态，再编辑实际安装目录的 `main.py`。保存后宿主等待文件稳定、准备副本、停止旧 Worker 并启动新版。
+使用 `uv run --locked --extra dev python main.py --plugin-dev` 启动，或手动加入可选配置 `plugins.development_mode: true` 后重启。启用插件并等待监听状态，再编辑实际安装目录的 `main.py`。保存后宿主等待文件稳定、准备副本、停止旧 Worker 并启动新版。
 
 修改 `greet` 的文字可以观察新版效果；重载后 `prefix` 的用户值应保留。语法错误会使新版本准备失败，已有效的旧副本可继续运行；修正后再次保存恢复。
 
