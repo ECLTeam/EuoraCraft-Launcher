@@ -75,6 +75,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -752,7 +753,7 @@ def _fullscreen_launch_fixture(tmp_path, monkeypatch):
 def test_launch_runs_pre_launch_command_in_final_game_directory(tmp_path, monkeypatch) -> None:
     service, game_path, java_path = _fullscreen_launch_fixture(tmp_path, monkeypatch)
     executed: list[tuple[str, object]] = []
-    monkeypatch.setattr(service, "_run_pre_launch_command", lambda command, cwd: executed.append((command, cwd)))
+    monkeypatch.setattr(service, "_run_pre_launch_command", lambda command, cwd, _: executed.append((command, cwd)))
 
     asyncio.run(
         service.launch_instance(
@@ -775,7 +776,7 @@ def test_pre_launch_command_rejects_nonzero_exit_code(tmp_path, monkeypatch) -> 
     )
 
     with pytest.raises(GameServiceError, match="退出码: 3") as raised:
-        service._run_pre_launch_command("exit 3", tmp_path)
+        service._run_pre_launch_command("exit 3", tmp_path, Event())
 
     assert raised.value.error_code == "PRE_LAUNCH_COMMAND_FAILED"
     service.close()
@@ -873,7 +874,7 @@ def test_renderer_agent_downloads_matching_windows_artifact(tmp_path, monkeypatc
     monkeypatch.setattr("ECL.minecraft.services.game.launch.sys.platform", "win32")
     monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "ARM64")
 
-    agent = asyncio.run(service._ensure_renderer_agent("vulkan"))
+    agent = asyncio.run(service._ensure_renderer_agent("vulkan", Event()))
 
     assert agent == f'-javaagent:"{tmp_path / "mesa-loader-windows" / "26.0.4" / "Loader.jar"}"=zink'
     assert downloads[0][0][0].endswith("mesa-loader-windows-26.0.4-arm64.jar")
@@ -884,7 +885,7 @@ def test_renderer_agent_is_not_enabled_outside_windows(tmp_path, monkeypatch) ->
     service = _build_service(data_path=tmp_path)
     monkeypatch.setattr("ECL.minecraft.services.game.launch.sys.platform", "linux")
 
-    assert asyncio.run(service._ensure_renderer_agent("software")) is None
+    assert asyncio.run(service._ensure_renderer_agent("software", Event())) is None
     service.close()
 
 
@@ -893,7 +894,7 @@ def test_launch_injects_renderer_agent_before_custom_jvm_args(tmp_path, monkeypa
     service, game_path, java_path = _fullscreen_launch_fixture(tmp_path, monkeypatch)
     service._command_builder = lambda config: captured_configs.append(config) or '"java.exe" game.Main'
 
-    async def renderer_agent(_renderer):
+    async def renderer_agent(_renderer, _cancel_event):
         return '-javaagent:"C:\\ECL\\Loader.jar"=d3d12'
 
     monkeypatch.setattr(service, "_ensure_renderer_agent", renderer_agent)
@@ -1835,7 +1836,8 @@ def test_microsoft_launch_reports_token_refresh_progress(tmp_path, monkeypatch) 
     assert events[2]["message"] == "正版登录令牌已就绪"
 
 
-def test_cancel_launch_stops_active_file_download(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("shutdown", [False, True])
+def test_cancel_launch_stops_active_file_download(tmp_path, monkeypatch, shutdown) -> None:
     class BlockingDownloader(FakeDownloader):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, **kwargs)
@@ -1878,15 +1880,20 @@ def test_cancel_launch_stops_active_file_download(tmp_path, monkeypatch) -> None
             if "__launch__" in service._active_downloads:
                 break
             await asyncio.sleep(0.005)
-        assert service.cancel_launch() is True
+        assert "__launch__" in service._active_downloads
+        if shutdown:
+            service.begin_shutdown()
+        else:
+            assert service.cancel_launch() is True
         with pytest.raises(GameServiceError) as error:
-            await launch_task
+            await asyncio.wait_for(launch_task, timeout=3)
         return error.value
 
     error = asyncio.run(launch_then_cancel())
 
     assert error.error_code == "LAUNCH_CANCELLED"
     assert str(error) == "启动已取消"
+    service.close()
 
 
 def test_cancel_launch_stops_before_file_check(tmp_path, monkeypatch) -> None:
@@ -1949,6 +1956,62 @@ def test_cancel_launch_during_process_creation_stops_the_game(tmp_path, monkeypa
     assert instances.exit_requests == [("minecraft-instance", {"wait_timeout": 3.0})]
     assert instances.items[0]["Instance"].running is False
     assert service.list_instances() == []
+
+
+@pytest.mark.parametrize("stage", ["before_launch", "pre_launch_hook", "process_creation", "after_shutdown"])
+def test_close_cancels_pending_game_launch(tmp_path, monkeypatch, stage) -> None:
+    service, game_path, java_path = _fullscreen_launch_fixture(tmp_path, monkeypatch)
+    instances = service.instances
+    create_process = Mock(wraps=instances.create_instance)
+    monkeypatch.setattr(instances, "create_instance", create_process)
+    progress = Mock()
+    monkeypatch.setattr(service, "_emit_launch_progress", progress)
+
+    def create_during_shutdown(**options):
+        result = create_process(**options)
+        service.close()
+        return result
+
+    if stage == "before_launch":
+        monkeypatch.setattr(service, "_run_pre_launch_command", lambda *_: service.close())
+    elif stage == "pre_launch_hook":
+        monkeypatch.setattr(service.launch_hooks, "pre_launch", lambda _: service.close())
+    elif stage == "process_creation":
+        monkeypatch.setattr(instances, "create_instance", create_during_shutdown)
+    else:
+        service.close()
+
+    with pytest.raises(GameServiceError) as error:
+        asyncio.run(
+            service.launch_instance(
+                {"version_id": "1.21.8"},
+                game_path=game_path,
+                java_path=java_path,
+                pre_launch_command="mock-command" if stage == "before_launch" else None,
+            )
+        )
+
+    assert error.value.error_code == "LAUNCH_CANCELLED"
+    if stage == "process_creation":
+        create_process.assert_called_once()
+        assert instances.exit_requests == [("minecraft-instance", {"wait_timeout": 3.0})]
+        assert instances.items[0]["Instance"].running is False
+    else:
+        create_process.assert_not_called()
+    assert all(call.args[0] != "launched" for call in progress.call_args_list)
+    assert service.list_instances() == []
+
+
+def test_shutdown_after_process_handoff_keeps_game_running(tmp_path, monkeypatch) -> None:
+    service, game_path, java_path = _fullscreen_launch_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(service.launch_hooks, "post_launch", lambda _: service.begin_shutdown())
+
+    result = asyncio.run(service.launch_instance({"version_id": "1.21.8"}, game_path=game_path, java_path=java_path))
+    service.close()
+
+    assert result["instanceId"] == "minecraft-instance"
+    assert service.instances.items[0]["Instance"].running is True
+    assert service.instances.exit_requests == []
 
 
 def test_launch_retries_only_failed_game_file_from_alternate_source(tmp_path, monkeypatch) -> None:
@@ -2334,7 +2397,7 @@ def test_silent_user_commands_log_start_and_exit(tmp_path, monkeypatch, phase) -
     )
     try:
         if phase == "pre":
-            service._run_pre_launch_command("secret-command", tmp_path)
+            service._run_pre_launch_command("secret-command", tmp_path, Event())
         else:
             service._run_post_exit_command("secret-command", tmp_path, 0)
         assert len(messages) == 2

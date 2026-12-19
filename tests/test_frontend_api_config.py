@@ -105,6 +105,7 @@ import asyncio
 import json
 import platform
 import sys
+from contextlib import contextmanager
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -1611,6 +1612,58 @@ def test_adapter_startup_focus_failure_does_not_block_startup(monkeypatch, failu
     assert adapter._startup_focus_attempted is True
     assert bool(warnings) is (failure is None)
     assert bool(errors) is (failure is not None)
+
+
+@pytest.mark.parametrize("native_exit_event", [True, False])
+def test_adapter_requests_game_shutdown_before_leaving_the_portal(monkeypatch, native_exit_event) -> None:
+    adapter_module = import_module("ECL.desktop.tauri")
+    adapter = object.__new__(Adapter)
+    order: list[str] = []
+    game = SimpleNamespace(
+        bind_plugin_launch_loop=lambda: None,
+        begin_shutdown=lambda: order.append("game_shutdown"),
+    )
+    adapter.context = SimpleNamespace(game=game, state=SimpleNamespace())
+    adapter.commands = SimpleNamespace(generate_handler=lambda _portal: None)
+    protocol = SimpleNamespace(protocol=lambda: None)
+    adapter.frontend_api_instance = SimpleNamespace(image_protocol=protocol, media_protocol=protocol)
+    adapter.logger = SimpleNamespace(info=lambda *_: None, debug=lambda *_: None)
+    adapter.watchdog = None
+    adapter.resource_path = Path()
+    adapter._active_window_chrome = "custom"
+    monkeypatch.setattr(adapter, "_register_commands", lambda: None)
+    monkeypatch.setattr(adapter, "_register_events", lambda: None)
+    monkeypatch.setattr(adapter, "_build_config", dict)
+    monkeypatch.setattr(adapter, "_restore_debug_profile", lambda: None)
+
+    exit_event = type("Exit", (), {})
+    ready_event = type("Ready", (), {})
+    monkeypatch.setattr(adapter_module, "RunEvent", SimpleNamespace(Exit=exit_event, Ready=ready_event))
+
+    def run_return(callback):
+        if native_exit_event:
+            callback(None, exit_event())
+            assert order == ["game_shutdown"]
+
+    @contextmanager
+    def portal_context(_backend):
+        yield SimpleNamespace(call=lambda callback: callback())
+        order.append("portal_exit")
+
+    monkeypatch.setattr(adapter_module, "start_blocking_portal", portal_context)
+    monkeypatch.setattr(adapter_module, "context_factory", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(adapter_module, "dialog_init", lambda: None)
+    monkeypatch.setattr(adapter_module, "window_state_init", lambda **_kwargs: None)
+    monkeypatch.setattr(
+        adapter_module,
+        "builder_factory",
+        lambda: SimpleNamespace(build=lambda **_kwargs: SimpleNamespace(run_return=run_return)),
+    )
+
+    adapter.run()
+
+    assert "game_shutdown" in order
+    assert order[-1] == "portal_exit"
 
 
 def test_focus_window_restores_and_focuses_webview(tmp_path) -> None:

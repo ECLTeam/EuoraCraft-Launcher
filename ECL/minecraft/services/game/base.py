@@ -425,13 +425,33 @@ class _GameState(ModSourceAware):
                 self.logger.warning("authlib-injector 不可用，外置登录将被禁用")
         return {"available": available}
 
+    def begin_shutdown(self) -> None:
+        """
+        拒绝新的启动请求，并向仍在准备的用户启动发送取消信号。
+
+        桌面退出时先调用此方法，再等待启动任务收尾。已移交的游戏继续运行，
+        插件启动的撤销和清理由插件任务执行方负责。
+        """
+        with self._lock:
+            if self._closing:
+                return
+            self._closing = True
+            if self._launch_cancel_event is None or self._launch_origin is not None:
+                return
+            self._launch_cancel_event.set()
+            downloader = self._active_downloads.get("__launch__")
+        if downloader is not None:
+            try:
+                downloader.stop()
+            except RuntimeError:
+                self.logger.exception("退出时停止游戏启动下载失败")
+
     def close(self) -> None:
         """
         取消后台任务并释放服务资源，保留已启动的游戏实例。
         """
+        self.begin_shutdown()
         self._version_watch_stop.set()
-        with self._lock:
-            self._closing = True
         self._crash_capture.close()
         self._modpack_preparations.close()
         self._resource_search.close()

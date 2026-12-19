@@ -105,14 +105,27 @@ class Adapter:
             self.logger.info("Tauri 主循环已启动，正在等待前端就绪")
             self._startup_focus_attempted = False
             try:
-                app.run_return(self._focus_main_window_on_ready)
+                app.run_return(self._handle_run_event)
             finally:
+                self.context.game.begin_shutdown()
                 self._restore_debug_profile()
                 if heartbeat_future is not None:
                     # portal 正常退出路径不取消残余任务，心跳协程必须在这里主动结束，
                     # 否则退出会卡在等待永不结束的常驻协程上。
                     heartbeat_future.cancel()
         self.logger.info("前端已退出")
+
+    def _handle_run_event(self, app_handle: AppHandle, event: RunEventType) -> None:
+        """
+        通知游戏服务开始退出，再由原有异步执行方完成取消和进程清理。
+
+        :param app_handle: 当前桌面应用句柄
+        :param event: 原生应用事件，只有实际退出时才取消待启动任务
+        """
+        if isinstance(event, RunEvent.Exit):
+            self.context.game.begin_shutdown()
+            return
+        self._focus_main_window_on_ready(app_handle, event)
 
     async def _heartbeat_loop(self) -> None:
         """

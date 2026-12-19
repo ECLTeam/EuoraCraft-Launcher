@@ -471,19 +471,24 @@ class LaunchCoordinator(_GameState):
         except OSError as exc:
             self.logger.warning("设置 Java 高性能 GPU 偏好失败，游戏仍会继续启动: %s", exc)
 
-    def _run_pre_launch_command(self, command: str, working_directory: Path) -> None:
+    def _run_pre_launch_command(self, command: str, working_directory: Path, cancel_event: Event) -> None:
         """
         在游戏工作目录逐条执行用户配置的启动前命令，并将失败转换为稳定错误。
 
         命令按行拆分后按顺序执行，所有命令共享固定的总超时预算，避免行数放大
         等待时间；任意一条超时、无法创建进程或返回非零退出码都会立即取消启动。
-        输出只写入启动器日志。
+        取消时不再执行后续命令，已开始的命令仍受总超时约束。输出只写入启动器日志。
+
+        :param command: 用户配置的多行命令
+        :param working_directory: 游戏工作目录
+        :param cancel_event: 本次启动的取消信号
         """
         commands = _split_command_lines(command)
         if not commands:
             return
         deadline = monotonic() + self.pre_launch_command_timeout_seconds
         for index, item in enumerate(commands, start=1):
+            self._ensure_launch_not_cancelled(cancel_event)
             remaining = deadline - monotonic()
             if remaining <= 0:
                 raise GameServiceError("启动前命令执行超时", "PRE_LAUNCH_COMMAND_TIMEOUT")
@@ -500,6 +505,7 @@ class LaunchCoordinator(_GameState):
                     errors="replace",
                     check=False,
                 )
+                self._ensure_launch_not_cancelled(cancel_event)
             except subprocess.TimeoutExpired as exc:
                 raise GameServiceError("启动前命令执行超时", "PRE_LAUNCH_COMMAND_TIMEOUT") from exc
             except OSError as exc:
@@ -586,7 +592,7 @@ class LaunchCoordinator(_GameState):
             return "arm64"
         return "x64"
 
-    async def _ensure_renderer_agent(self, renderer: str) -> str | None:
+    async def _ensure_renderer_agent(self, renderer: str, cancel_event: Event) -> str | None:
         """
         确保 Windows 兼容渲染器对应的 Mesa Loader 已就绪并返回 Java Agent 参数。
 
@@ -594,6 +600,7 @@ class LaunchCoordinator(_GameState):
         不存在文件的 ``-javaagent`` 交给 Java 后产生难以定位的错误。
 
         :param renderer: 已规范化的渲染器标识
+        :param cancel_event: 本次游戏启动的取消信号
         :return: 默认/非 Windows 时返回 ``None``，否则返回完整 Java Agent 参数
         :raises GameServiceError: 下载后资源仍不可用时抛出
         """
@@ -618,12 +625,18 @@ class LaunchCoordinator(_GameState):
                 ),
             )
             with self._lock:
+                self._ensure_launch_not_cancelled(cancel_event)
                 self._active_downloads["__launch__"] = downloader
             try:
                 await downloader.run()
+            except Exception as exc:
+                if cancel_event.is_set():
+                    raise GameServiceError("启动已取消", "LAUNCH_CANCELLED") from exc
+                raise
             finally:
                 with self._lock:
                     self._active_downloads.pop("__launch__", None)
+            self._ensure_launch_not_cancelled(cancel_event)
             if downloader.failed_entries or not loader_path.is_file() or loader_path.stat().st_size <= 0:
                 raise GameServiceError("兼容渲染器组件下载失败", "RENDERER_LOADER_DOWNLOAD_FAILED")
         return f'-javaagent:"{loader_path}"={agent_mode}'
@@ -901,10 +914,11 @@ class LaunchCoordinator(_GameState):
         """
         version_name = self._normalize_version_name(body.get("version_id"))
         path = self._normalize_game_path(game_path)
-        if plugin_control is None:
-            with self._lock:
-                if self._launch_origin is not None:
-                    raise GameServiceError("插件正在启动游戏，请等待当前启动结束", "LAUNCH_ALREADY_RUNNING")
+        with self._lock:
+            if self._closing:
+                raise GameServiceError("启动器正在退出，已取消游戏启动", "LAUNCH_CANCELLED")
+            if plugin_control is None and self._launch_origin is not None:
+                raise GameServiceError("插件正在启动游戏，请等待当前启动结束", "LAUNCH_ALREADY_RUNNING")
         self.logger.debug(
             "准备启动实例：版本：%s；目录：%s；内存：%s；Java：%s",
             version_name,
@@ -954,7 +968,6 @@ class LaunchCoordinator(_GameState):
         crash_analysis_disabled = bool(disable_crash_analysis)
         normalized_priority = self._normalize_process_priority(process_priority)
         normalized_source = self._normalize_source(source)
-        context = self._context(path, normalized_source)
         isolated = self.resolve_version_isolation(path, version_name, version_isolation)
         # 插件启动钩子需要访问最终游戏目录，提前计算以避免在命令构建后再移动。
         game_directory = path / "versions"
@@ -965,6 +978,8 @@ class LaunchCoordinator(_GameState):
         cancel_event = plugin_control.cancel_event if plugin_control is not None else Event()
         java_lease = None
         with self._lock:
+            if self._closing:
+                raise GameServiceError("启动器正在退出，已取消游戏启动", "LAUNCH_CANCELLED")
             owns_reservation = (
                 plugin_control is not None
                 and self._launch_cancel_event is cancel_event
@@ -974,6 +989,7 @@ class LaunchCoordinator(_GameState):
                 raise GameServiceError("插件启动占位已经失效", "PLUGIN_LAUNCH_BUSY")
             if self._launch_cancel_event is not None and not owns_reservation:
                 raise GameServiceError("已有游戏启动任务正在运行", "LAUNCH_ALREADY_RUNNING")
+            context = self._context(path, normalized_source)
             self._launch_cancel_event = cancel_event
             self._launch_origin = plugin_control.origin if plugin_control is not None else None
 
@@ -1150,6 +1166,7 @@ class LaunchCoordinator(_GameState):
                     ),
                 )
                 with self._lock:
+                    self._ensure_launch_not_cancelled(cancel_event)
                     self._active_downloads["__launch__"] = downloader
                 try:
                     await downloader.run()
@@ -1175,6 +1192,7 @@ class LaunchCoordinator(_GameState):
                                 ),
                             )
                             with self._lock:
+                                self._ensure_launch_not_cancelled(cancel_event)
                                 self._active_downloads["__launch__"] = fallback_downloader
                             await fallback_downloader.run()
                             fallback_failed_paths = {file_path for _, file_path in fallback_downloader.failed_entries}
@@ -1208,7 +1226,7 @@ class LaunchCoordinator(_GameState):
                 version_info,
                 version_document,
             )
-            renderer_agent = await self._ensure_renderer_agent(selected_renderer)
+            renderer_agent = await self._ensure_renderer_agent(selected_renderer, cancel_event)
             self._ensure_launch_not_cancelled(cancel_event)
             self._emit_launch_progress("building_args", "正在生成启动参数", 72)
             launch_context = LaunchContext(
@@ -1257,11 +1275,12 @@ class LaunchCoordinator(_GameState):
             self._emit_launch_progress("about_to_launch", "即将启动游戏", 94)
             if command_before_launch:
                 self._emit_launch_progress("pre_launch_command", "正在执行启动前命令", 95)
-                await to_thread.run_sync(self._run_pre_launch_command, command_before_launch, game_directory)
+                await to_thread.run_sync(
+                    self._run_pre_launch_command, command_before_launch, game_directory, cancel_event
+                )
+            self._ensure_launch_not_cancelled(cancel_event)
             if high_performance_gpu:
                 await to_thread.run_sync(self._set_high_performance_gpu_preference, java)
-            # 启动前命令最长可阻塞数十秒且内部不检查取消，此处必须重新确认，
-            # 否则用户取消后进程仍会被创建。
             self._ensure_launch_not_cancelled(cancel_event)
             self._emit_launch_progress("launching", "正在创建游戏进程", 97)
             run_token = uuid4().hex
@@ -1282,9 +1301,10 @@ class LaunchCoordinator(_GameState):
                 origin=plugin_control.origin if plugin_control is not None else None,
             )
             with self._lock:
+                self._ensure_launch_not_cancelled(cancel_event)
                 self._running_games[run_token] = run
-            self.launch_hooks.pre_launch(launch_context)
             try:
+                self.launch_hooks.pre_launch(launch_context)
 
                 def handle_instance_exit(code: int, name: str) -> None:
                     self._handle_instance_exit(run_token, code, name)
@@ -1319,6 +1339,8 @@ class LaunchCoordinator(_GameState):
                         selected_account = self.accounts.launch_account(account_id)
                         if any(selected_account.get(key) != current_account.get(key) for key in ("id", "type", "uuid")):
                             raise GameServiceError("启动期间所选账户发生变化", "ACCOUNT_CHANGED")
+                    if plugin_control is None:
+                        self._ensure_launch_not_cancelled(cancel_event)
                     instance_id, process = self.instances.create_instance(
                         instance_name=version_name,
                         instance_type="Minecraft",
@@ -1360,12 +1382,13 @@ class LaunchCoordinator(_GameState):
                         run.pending = False
                 raise
             assert process is not None
-            if plugin_control is None and cancel_event.is_set():
-                # 取消信号可能在进程创建期间到达：仍然结束刚启动的游戏，取消必须赢下这次竞争。
-                # 插件启动有自己的取消契约，这里不介入其进程归属。
-                with self._lock:
+            with self._lock:
+                # 此处与退出信号竞争，移交后的进程留给玩家，未移交的进程由本次启动回收。
+                launch_cancelled = plugin_control is None and cancel_event.is_set()
+                if launch_cancelled:
                     run.pending = False
                     run.stopping = True
+            if launch_cancelled:
                 await to_thread.run_sync(self._stop_launched_process, instance_id)
                 raise GameServiceError("启动已取消", "LAUNCH_CANCELLED")
             self.launch_hooks.post_launch(launch_context)
@@ -1467,10 +1490,10 @@ class LaunchCoordinator(_GameState):
         """
         with self._lock:
             cancel_event = self._launch_cancel_event
+            if cancel_event is None:
+                return False
+            cancel_event.set()
             downloader = self._active_downloads.get("__launch__")
-        if cancel_event is None:
-            return False
-        cancel_event.set()
         if downloader is not None:
             downloader.stop()
         self.logger.info("已请求取消游戏启动，等待执行方清理")

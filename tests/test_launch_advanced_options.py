@@ -38,6 +38,7 @@ import subprocess
 import sys
 import threading
 import time
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -381,7 +382,7 @@ def test_run_pre_launch_command_executes_each_line_in_order(tmp_path, monkeypatc
     service, _instances, _game_path, _java_path = _make_launch_service(tmp_path, monkeypatch, EventBus())
     calls = _patch_subprocess_run(monkeypatch, [{"stdout": "A"}, {"stdout": "B"}])
 
-    service._run_pre_launch_command("echo A\necho B", tmp_path)
+    service._run_pre_launch_command("echo A\necho B", tmp_path, Event())
 
     assert [call[0] for call in calls] == ["echo A", "echo B"]
     assert all(call[1]["cwd"] == tmp_path for call in calls)
@@ -397,7 +398,7 @@ def test_run_pre_launch_command_stops_on_intermediate_failure(tmp_path, monkeypa
     )
 
     with pytest.raises(GameServiceError, match="第 2 条执行失败，退出码: 5") as raised:
-        service._run_pre_launch_command("echo A\necho B\necho C", tmp_path)
+        service._run_pre_launch_command("echo A\necho B\necho C", tmp_path, Event())
 
     assert raised.value.error_code == "PRE_LAUNCH_COMMAND_FAILED"
     assert [call[0] for call in calls] == ["echo A", "echo B"]
@@ -417,9 +418,28 @@ def test_run_pre_launch_command_shares_total_timeout(tmp_path, monkeypatch) -> N
 
     monkeypatch.setattr(launch_module.subprocess, "run", fake_run)
 
-    service._run_pre_launch_command("echo A\necho B", tmp_path)
+    service._run_pre_launch_command("echo A\necho B", tmp_path, Event())
 
     assert [call[1]["timeout"] for call in calls] == [60.0, 55.0]
+
+
+def test_run_pre_launch_command_skips_remaining_lines_after_cancellation(tmp_path, monkeypatch) -> None:
+    service, _instances, _game_path, _java_path = _make_launch_service(tmp_path, monkeypatch, EventBus())
+    cancel_event = Event()
+    calls: list[str] = []
+
+    def fake_run(command, **_kwargs):
+        calls.append(command)
+        cancel_event.set()
+        return SimpleNamespace(stdout="", stderr="", returncode=0)
+
+    monkeypatch.setattr(launch_module.subprocess, "run", fake_run)
+
+    with pytest.raises(GameServiceError) as raised:
+        service._run_pre_launch_command("echo A\necho B", tmp_path, cancel_event)
+
+    assert raised.value.error_code == "LAUNCH_CANCELLED"
+    assert calls == ["echo A"]
 
 
 def test_run_post_exit_command_continues_after_failure(tmp_path, monkeypatch) -> None:
