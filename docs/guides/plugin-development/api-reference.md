@@ -10,7 +10,7 @@
 | --------------------- | ------------------------------------------ | --------------------------------------------- |
 | `runtime.info`        | `{}`                                       | API/协议版本、平台、Python ABI、运行状态      |
 | `mutations.get`       | `mutation_key`                             | 原变更 pending/succeeded/failed 及结果/错误码 |
-| `commands.register`   | 名称、callback_ref、输入输出字段、exported | command_ref、registration_ref                 |
+| `commands.register`   | 名称、callback_ref、输入输出字段、exported、is_query、可选的 instance_action_label | command_ref、registration_ref                 |
 | `commands.unregister` | 已登记注册引用                             | 解除自身注册                                  |
 | `commands.call`       | command_ref、args                          | `value`，按已登记 schema 校验                 |
 | `settings.define`     | 完整 definitions                           | schema_revision                               |
@@ -33,7 +33,7 @@
 | ------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------- |
 | `resources.list`          | capability、cursor?、limit?                | 对应能力的运行引用列表；基础可发现自身私有根                                  |
 | `instances.scan`          | root_ref、force?、cursor?、limit?          | 获准根中的实例引用和摘要                                                      |
-| `instances.get`           | instance_ref                               | version_id、alias、loader、game_version、profile、profile_etag、running_count |
+| `instances.get`           | instance_ref                               | version_id、alias、loader、game_version、required_java_major、profile、profile_etag、running_count |
 | `instances.profile_patch` | instance_ref、expected_profile_etag、patch | 管理游戏；所属任务回执                                                        |
 
 游戏范围由主窗口选择根目录。资料 patch 只接受 alias、description、favorite、tags；并发 etag 冲突不得自动强行覆盖。其他启动设置、图标和存档不属于该入口。

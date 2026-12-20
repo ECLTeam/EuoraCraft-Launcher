@@ -5,6 +5,7 @@
 | 形式         | 运行方式                                   | 使用建议                                 |
 | ------------ | ------------------------------------------ | ---------------------------------------- |
 | 声明式面板   | 宿主按有界节点树渲染，按钮调用自身命令     | 设置、列表、任务和简单工具优先使用       |
+| 实例操作     | 宿主在实例概览显示按钮，点击后调用 Worker | 检查或处理当前选中的实例                 |
 | 主窗口注入   | HTML/Vue 与主窗口同文档执行                | 仅用于明确需要主界面修改且用户信任的插件 |
 | 独立原生窗口 | 当前不提供，打开请求按契约拒绝             | 不要使用；改用声明式面板或主窗口注入     |
 
@@ -26,6 +27,39 @@ self.define_panel("tools", "Tools", (
 节点数量与嵌套深度不设上限（2026-11-15 边界开放）。`list` 节点可声明 `row_actions`（至多 3 个行内操作按钮，调用命令时宿主自动附带 `row_key` 参数，要求列表包含 `key` 列）。`refresh_seconds` 大于 0 时宿主定时重拉面板数据（1-3600 秒，0 表示仅手动刷新）。列表与任务数据回调返回 `lists` 和 `tasks`，不返回 DOM、模板或函数。面板任务展示状态与宿主 `TaskView.state` 是不同模型，不能直接把后者原样塞入节点。
 
 参考[声明式面板设计](../../designs/plugin-declarative-panel-design.md)。
+
+## 实例操作
+
+在 Worker 的 `on_load` 中用 `define_command` 注册命令，并设置 `instance_action_label`。
+启动器在实例详情的概览中显示按钮。点击后，命令收到当前实例在本次插件运行中的 `instance_ref`。
+命令声明一个必填的字符串输入 `instance_ref` 和一个必填的字符串输出 `message`，使用默认的 `exported=False` 和 `is_query=False`。
+启动器在按钮下方以纯文本展示 `message`。插件禁用后会移除按钮及其结果。
+
+以[快速上手](quick-start.md)中的 `plugin.json` 为基础，将入口的 `main.py` 替换为以下示例。保存、从目录安装并启用后，打开任意已配置游戏目录中的实例详情，点击「检查实例」查看 Java 要求和加载器。
+
+```python
+from ECL.plugins.sdk import Plugin as BasePlugin
+
+
+class Plugin(BasePlugin):
+    def on_load(self) -> None:
+        self.define_command(
+            "check_instance",
+            self.check_instance,
+            instance_action_label="检查实例",
+            input_fields=({"name": "instance_ref", "type": "string"},),
+            output_fields=({"name": "message", "type": "string"},),
+        )
+
+    def check_instance(self, instance_ref: str) -> dict[str, str]:
+        instance = self.host.call("instances.get", {"instance_ref": instance_ref})
+        java = instance["required_java_major"]
+        java_label = f"Java {java}" if java is not None else "未知"
+        loader = instance["loader"] or "未知"
+        return {"message": f"Java 要求：{java_label}\n加载器：{loader}"}
+```
+
+`required_java_major` 优先来自实例及其父版本声明，其次从已知的 Minecraft 基础版本推断。无法确认时返回 `null`。
 
 ## 主窗口插槽
 

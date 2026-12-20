@@ -151,6 +151,7 @@ class CommandDefinition(RequestModel):
     callback_ref: str = Field(pattern=r"^[0-9a-f]{32}$")
     exported: StrictBool = False
     is_query: StrictBool = False
+    instance_action_label: str | None = None
 
     @field_validator("input_fields", "output_fields")
     @classmethod
@@ -165,6 +166,23 @@ class CommandDefinition(RequestModel):
         if len({item.name for item in fields}) != len(fields):
             raise ValueError("命令字段名称重复")
         return fields
+
+    @model_validator(mode="after")
+    def validate_instance_action(self) -> CommandDefinition:
+        """
+        确保实例按钮的输入来自宿主，输出可作为纯文本展示。
+
+        :return: 已验证的命令定义
+        :raises ValueError: 标签为空或按钮契约不匹配时抛出
+        """
+        if self.instance_action_label is None:
+            return self
+        if not self.instance_action_label.strip() or self.is_query or self.exported:
+            raise ValueError("实例操作需要可见标签和本插件操作命令")
+        for fields, name in ((self.input_fields, "instance_ref"), (self.output_fields, "message")):
+            if len(fields) != 1 or fields[0].name != name or fields[0].type != "string" or not fields[0].required:
+                raise ValueError("实例操作只接受必填字符串 instance_ref 并返回必填字符串 message")
+        return self
 
 
 class SettingOption(RequestModel):

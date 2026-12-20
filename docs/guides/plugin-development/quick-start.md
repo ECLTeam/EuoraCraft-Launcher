@@ -18,7 +18,7 @@ hello_plugin/
     "version": "1.0.0",
     "title": "Hello Plugin",
     "description": "命令、设置与面板示例",
-    "entry_point": "main:Plugin",
+    "entry_point": "main:Plugin"
 }
 ```
 

@@ -33,6 +33,7 @@ class InstanceSummary:
     alias: str
     loader: str | None
     game_version: str | None
+    required_java_major: int | None
     description: str
     favorite: bool
     tags: tuple[str, ...]
@@ -52,6 +53,7 @@ class InstanceSummary:
             "alias": self.alias,
             "loader": self.loader,
             "game_version": self.game_version,
+            "required_java_major": self.required_java_major,
             "profile": {"description": self.description, "favorite": self.favorite, "tags": list(self.tags)},
             "profile_etag": self.profile_etag,
             "running_count": self.running_count,
@@ -154,6 +156,8 @@ class InstanceQueryCoordinator(_GameState):
                 raise InstanceReadError("实例父声明无效", "PLUGIN_INSTANCE_METADATA_INVALID")
             current = parent or ""
         metadata = InstanceMetadata.from_documents(tuple(documents))
+        game_version = metadata.mod_environment()["minecraft"]
+        required_java = self._declared_required_java(metadata.documents) or self._fallback_required_java(game_version)
         snapshot = self._instance_profiles.snapshot(root_path, name, deadline)
         try:
             fields = InstanceProfileStore.parse_local_fields(snapshot.document)
@@ -182,7 +186,8 @@ class InstanceQueryCoordinator(_GameState):
             name,
             str(profile["alias"]),
             next(iter(dict(metadata.components)), "Vanilla" if documents else None),
-            metadata.mod_environment()["minecraft"],
+            game_version,
+            required_java,
             str(profile["description"]),
             profile["favorite"] is True,
             tuple(profile["tags"]),

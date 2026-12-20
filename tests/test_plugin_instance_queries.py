@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
@@ -12,10 +13,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from ECL.api.plugins import PluginHandlers
 from ECL.minecraft.services.game import GameService
 from ECL.minecraft.services.game.instance_profiles import InstanceProfileStore
 from ECL.minecraft.services.game.version_stats import VersionStatsStore
 from ECL.plugins.contracts import ProtocolError
+from ECL.plugins.run_store import PluginRunError
 from ECL.plugins.runtime.pagination import ResourcePages
 from ECL.plugins.worker_service import PluginWorkerService
 from ECL.utils.instance_reading import InstanceReadError
@@ -54,6 +57,7 @@ def test_query_has_no_game_data_writes_and_filters_private_fields(tmp_path, quer
     assert value["alias"] == "My game"
     assert value["profile"] == {"favorite": True, "description": "", "tags": ["A"]}
     assert value["game_version"] == "1.21"
+    assert value["required_java_major"] == 21
     assert "secret" not in json.dumps(value)
     assert str(root) not in json.dumps(value)
     assert tree(root) == before
@@ -63,7 +67,9 @@ def test_query_has_no_game_data_writes_and_filters_private_fields(tmp_path, quer
 def test_query_inheritance_and_etag_are_real_without_stats_initialization(tmp_path, queries):
     root = tmp_path / "game"
     target = instance(root, "fabric", alias="First")
-    instance(root, "1.21")
+    (instance(root, "1.21") / "1.21.json").write_text(
+        '{"id":"1.21","javaVersion":{"majorVersion":25}}', encoding="utf-8"
+    )
     (target / "fabric.json").write_text(
         json.dumps(
             {
@@ -76,6 +82,7 @@ def test_query_inheritance_and_etag_are_real_without_stats_initialization(tmp_pa
     )
     first = queries.query_instance_summary(root, "fabric", monotonic() + 5)
     assert (first.loader, first.game_version) == ("Fabric", "1.21")
+    assert first.required_java_major == 25
     (target / ".ecl/instance.json").write_text('{"alias":"Second"}', encoding="utf-8")
     second = queries.query_instance_summary(root, "fabric", monotonic() + 5)
     assert second.profile_etag != first.profile_etag
@@ -210,6 +217,18 @@ def test_invalid_query_is_rejected_before_reading_any_resource(shared, monkeypat
     monkeypatch.setattr(resources, "_refresh", forbidden)
     with pytest.raises(ValueError):
         invoke(resources, "instances.get", instance_ref="bad", path="untrusted")
+
+
+def test_selected_instance_reference_is_bound_to_the_configured_root(shared, tmp_path):
+    service, _, root = shared
+    resources = runtime(service)
+    reference = resources.selected_instance_ref(root, "two", monotonic() + 5)
+    assert invoke(resources, "instances.get", instance_ref=reference)["version_id"] == "two"
+    unconfigured = tmp_path / "unconfigured"
+    instance(unconfigured, "two")
+    with pytest.raises(PluginRunError) as error:
+        resources.selected_instance_ref(unconfigured, "two", monotonic() + 5)
+    assert error.value.error_code == "PLUGIN_RESOURCE_DENIED"
 
 
 def test_root_grant_includes_new_instances_and_revoke_invalidates_old_refs(shared):
@@ -411,3 +430,66 @@ class Plugin(Base):
     allow(service, [page["items"][0]["resource_id"]], 0)
     service.enable("reader")
     assert service.broker("reader").call_command("result", {})["value"] in {"one", "two"}
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="真实 Worker 仅支持 Windows")
+def test_instance_action_uses_selected_instance_and_disappears_when_worker_stops(shared):
+    service, _, root = shared
+    entry = service._entry("reader")
+    (root / "versions" / "two" / "two.json").write_text(
+        json.dumps(
+            {
+                "id": "two",
+                "libraries": [{"name": "net.fabricmc:fabric-loader:0.16"}],
+                "javaVersion": {"majorVersion": 21},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (entry.root_path / "main.py").write_text(
+        """from ECL.plugins.sdk import Plugin as BasePlugin
+class Plugin(BasePlugin):
+    def on_load(self):
+        self.define_command(
+            "check_instance", self.check_instance, instance_action_label="检查实例",
+            input_fields=({"name": "instance_ref", "type": "string"},),
+            output_fields=({"name": "message", "type": "string"},),
+        )
+
+    def check_instance(self, instance_ref):
+        instance = self.host.call("instances.get", {"instance_ref": instance_ref})
+        return {"message": f'{instance["version_id"]}: Java {instance["required_java_major"]}, {instance["loader"]}'}
+""",
+        encoding="utf-8",
+    )
+    service.register(json.loads((entry.root_path / "plugin.json").read_bytes()), entry.root_path, "directory")
+    service.enable("reader")
+    handlers = PluginHandlers.__new__(PluginHandlers)
+    handlers.plugins = SimpleNamespace(
+        worker_service=service,
+        list_plugins=lambda: [{"name": "reader", "status": service.runtime_info("reader")["run_state"]}],
+    )
+    handlers._window_metadata = {"main": {"windowType": "main"}}
+    window = SimpleNamespace(label=lambda: "main")
+
+    def list_actions():
+        return asyncio.run(handlers.plugin_instance_actions_get({}, window))["data"]["actions"]
+
+    (action,) = list_actions()
+    assert (action["plugin_name"], action["label"]) == ("reader", "检查实例")
+    request = {
+        "plugin_name": "reader",
+        "action_ref": action["action_ref"],
+        "game_path": str(root),
+        "version_id": "two",
+    }
+    assert asyncio.run(handlers.plugin_instance_action_run(request, window))["data"]["message"] == (
+        "two: Java 21, Fabric"
+    )
+    assert asyncio.run(handlers.plugin_instance_action_run(request))["errorCode"] == "PLUGIN_MANAGEMENT_CALLER_DENIED"
+    service.stop("reader")
+    assert list_actions() == []
+    assert asyncio.run(handlers.plugin_instance_action_run(request, window))["errorCode"] == "PLUGIN_TARGET_DISABLED"
+    service.enable("reader")
+    assert list_actions()[0]["action_ref"] != request["action_ref"]
+    assert asyncio.run(handlers.plugin_instance_action_run(request, window))["errorCode"] == "PLUGIN_RESOURCE_NOT_FOUND"

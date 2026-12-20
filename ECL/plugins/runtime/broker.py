@@ -821,22 +821,25 @@ class PluginHostBroker:
             raise ProtocolError("命令不是已登记查询", "PLUGIN_QUERY_NOT_DECLARED")
         return self.call_command(reference, args, timeout)
 
-    def call_command(self, reference: str, args: dict[str, JsonValue], timeout: float = 30) -> JsonValue:
+    def call_command(
+        self, reference: str, args: dict[str, JsonValue], timeout: float = 30, *, is_reference: bool = False
+    ) -> JsonValue:
         """
         调用自身命令，等待期间不持有注册锁，迟到或失效结果不得交付。
 
         :param reference: 本运行命令引用或本插件命令名称
         :param args: 满足已登记 schema 的参数
         :param timeout: 回调等待预算
+        :param is_reference: 只匹配原始注册引用
         :return: 已通过输出 schema 和授权检查的结果
         :raises ProtocolError: 命令、授权、schema 或回调无效时抛出
         """
         self._check_open()
         lease = self.session.lease()
         with self._lock:
-            item = self._commands.get(reference) or next(
-                (v for v in self._commands.values() if v[1].name == reference), None
-            )
+            item = self._commands.get(reference)
+            if item is None and not is_reference:
+                item = next((value for value in self._commands.values() if value[1].name == reference), None)
         if item is None:
             raise ProtocolError("命令不属于本运行", "PLUGIN_RESOURCE_NOT_FOUND")
         definition = item[1]
@@ -864,6 +867,50 @@ class PluginHostBroker:
         :return: 回调应答
         """
         return self._invoke_callback({"callback_ref": reference, "args": arguments}, timeout)
+
+    def instance_actions_view(self) -> list[dict[str, JsonValue]]:
+        """
+        列出本运行声明的实例按钮，使用命令注册引用区分重载前后的按钮。
+
+        :return: 可供主窗口展示的按钮定义
+        """
+        self._check_open()
+        self.session.lease()
+        if self._resources is None:
+            return []
+        with self._lock:
+            return [
+                {"action_ref": reference, "label": definition.instance_action_label}
+                for reference, (_, definition, _) in self._commands.items()
+                if definition.instance_action_label is not None
+            ]
+
+    def run_instance_action(self, reference: str, root_path: Path, version_id: str) -> str:
+        """
+        为同一运行绑定主窗口所选实例并执行命令，注册失效后丢弃结果。
+
+        :param reference: 界面展示时获取的精确注册引用
+        :param root_path: 所选实例的游戏根
+        :param version_id: 所选实例的目录名
+        :return: 已通过命令输出校验的纯文本消息
+        """
+        self._check_open()
+        with self._lock:
+            action = self._commands.get(reference)
+        if action is None or action[1].instance_action_label is None:
+            raise ProtocolError("实例操作已失效", "PLUGIN_RESOURCE_NOT_FOUND")
+        if self._resources is None:
+            raise ProtocolError("当前宿主未提供实例操作", "PLUGIN_API_METHOD_NOT_FOUND")
+        try:
+            instance_ref = self._resources.selected_instance_ref(root_path, version_id, monotonic() + 5)
+        except InstanceReadError as exc:
+            raise ProtocolError(str(exc), exc.error_code) from exc
+        result = self.call_command(reference, {"instance_ref": instance_ref}, is_reference=True)
+        with self._lock:
+            if self._commands.get(reference) is not action:
+                raise ProtocolError("实例操作已失效", "PLUGIN_RESOURCE_NOT_FOUND")
+        assert isinstance(result, dict) and isinstance(result["message"], str)
+        return result["message"]
 
     def exported_commands(self) -> list[dict[str, JsonValue]]:
         """

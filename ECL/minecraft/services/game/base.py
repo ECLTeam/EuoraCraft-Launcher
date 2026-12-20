@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections import deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -23,6 +24,8 @@ from subprocess import Popen
 from tempfile import gettempdir
 from threading import Event, RLock, Thread
 from typing import TYPE_CHECKING, Any
+
+from pydantic import JsonValue
 
 from ECL.java import JavaManager, RuntimeLease
 from ECL.minecraft.game import (
@@ -111,6 +114,41 @@ class _GameState(ModSourceAware):
     # 保存游戏目录、安装、启动协调器共享的运行状态与资源。
 
     ecl_json_name = "ecl.json"
+
+    @staticmethod
+    def _declared_required_java(documents: tuple[dict[str, JsonValue], ...]) -> int | None:
+        """
+        按实例声明到父声明的顺序读取第一个有效的 Java 主版本。
+        """
+        for document in documents:
+            java_version = document.get("javaVersion")
+            major = java_version.get("majorVersion") if isinstance(java_version, dict) else None
+            if isinstance(major, int) and not isinstance(major, bool) and major > 0:
+                return major
+        return None
+
+    @staticmethod
+    def _fallback_required_java(game_version: object) -> int | None:
+        """
+        版本声明缺少运行时时，按 Minecraft 基础版本推断最低 Java 主版本。
+        """
+        match = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?", str(game_version or "").strip())
+        if match is None:
+            return None
+        version = tuple(int(part or 0) for part in match.groups())
+        if version[0] >= 26:
+            return 25
+        if version[0] != 1:
+            return None
+        if version >= (1, 20, 5):
+            return 21
+        if version >= (1, 18, 0):
+            return 17
+        if version >= (1, 17, 0):
+            return 16
+        if version >= (1, 7, 10):
+            return 8
+        return None
 
     def __init__(
         self,

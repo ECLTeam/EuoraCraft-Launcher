@@ -641,27 +641,6 @@ class LaunchCoordinator(_GameState):
                 raise GameServiceError("兼容渲染器组件下载失败", "RENDERER_LOADER_DOWNLOAD_FAILED")
         return f'-javaagent:"{loader_path}"={agent_mode}'
 
-    @staticmethod
-    def _fallback_required_java(game_version: Any) -> int | None:
-        # 在版本 JSON 未声明运行时时，按 Minecraft 基础版本推断最低 Java 主版本。
-        match = re.match(r"^(\d+)(?:\.(\d+))?(?:\.(\d+))?", str(game_version or "").strip())
-        if match is None:
-            return None
-        version = tuple(int(part or 0) for part in match.groups())
-        if version[0] >= 26:
-            return 25
-        if version[0] != 1:
-            return None
-        if version >= (1, 20, 5):
-            return 21
-        if version >= (1, 18, 0):
-            return 17
-        if version >= (1, 17, 0):
-            return 16
-        if version >= (1, 7, 10):
-            return 8
-        return None
-
     def _known_java_runtime(self, java_path: str) -> Any | None:
         """
         按解析后的可执行文件路径查找已经扫描的 Java，不执行额外探测。

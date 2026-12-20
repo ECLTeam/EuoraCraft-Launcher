@@ -234,6 +234,7 @@ class Plugin:
         output_fields: tuple[dict[str, JsonValue], ...] = (),
         exported: bool = False,
         is_query: bool = False,
+        instance_action_label: str | None = None,
     ) -> str:
         """
         向宿主提交命令定义，实际授权与输入输出 schema 由宿主复核。
@@ -247,6 +248,8 @@ class Plugin:
         :param input_fields: 输入基础字段定义
         :param output_fields: 输出基础字段定义
         :param exported: 是否允许明确授权的其他插件调用
+        :param is_query: 是否通过只读查询入口调用
+        :param instance_action_label: 在实例概览显示的按钮名称；须使用单个必填字符串输入 instance_ref 和输出 message
         :return: 宿主登记的命令引用
         :raises HostApiError: 未授权、未实现或定义冲突时抛出
         """
@@ -261,6 +264,7 @@ class Plugin:
                 "callback_ref": reference,
                 "exported": exported,
                 "is_query": is_query,
+                **({"instance_action_label": instance_action_label} if instance_action_label is not None else {}),
             },
         )
         command_ref = result.get("command_ref")

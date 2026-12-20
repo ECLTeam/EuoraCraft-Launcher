@@ -239,6 +239,36 @@ class RuntimeResources:
         lease = self._target_lease(target, deadline)
         return target, lease
 
+    def selected_instance_ref(self, root_path: Path, version_id: str, deadline: float) -> str:
+        """
+        将主窗口选中的实例绑定到本运行的资源表，只接受已配置的根与真实实例目录。
+
+        :param root_path: 实例所属的游戏根
+        :param version_id: 主窗口选择的实例目录名
+        :param deadline: 本次绑定截止
+        :return: 本运行可交给 instances.get 的不透明引用
+        """
+        lease, _ = self._prepare()
+        try:
+            canonical_root = root_path.expanduser().resolve(strict=True)
+        except (OSError, RuntimeError) as exc:
+            raise InstanceReadError("游戏目录不可用") from exc
+        root = self._active_root_for_path(str(canonical_root))
+        if version_id in {"", ".", ".."} or any(character in version_id for character in "/\\:\0"):
+            raise InstanceReadError("实例标识无效", "PLUGIN_INSTANCE_METADATA_INVALID")
+        reader = InstanceReadBoundary(canonical_root, deadline)
+        identity = reader.directory(Path("versions") / version_id)
+        resource = PluginResource(
+            resource_id=root.resource_id,
+            root_path=root.root_path,
+            root_identity=root.root_identity,
+            version_id=version_id,
+            identity=identity,
+            is_active=True,
+        )
+        self._check(lease, resource, deadline=deadline)
+        return self._reference(resource, root.resource_id)
+
     def _target_lease(self, target: GameResourceTarget, deadline: float) -> PluginLease:
         """
         按同一根的物理身份取得当前运行准入。

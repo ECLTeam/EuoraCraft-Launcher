@@ -281,6 +281,8 @@ class IpcLogPolicy:
             "plugin_panels_get": IpcLogSpec("查询已获准插件提供的操作面板", "query"),
             "plugin_panel_data": IpcLogSpec("拉取插件面板当前数据", "query", timed=True),
             "plugin_panel_action": IpcLogSpec("执行插件面板操作", "action", timed=True),
+            "plugin_instance_actions_get": IpcLogSpec("查询实例插件操作", "query"),
+            "plugin_instance_action_run": IpcLogSpec("执行实例插件操作", "action", timed=True),
             "plugin_runtime_info": IpcLogSpec("查询插件运行状态", "query"),
             "plugin_development_get": IpcLogSpec("查询插件开发模式", "query"),
             "plugin_open_directory": IpcLogSpec("打开插件开发目录", "action"),

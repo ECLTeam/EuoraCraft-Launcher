@@ -8,9 +8,12 @@
 # 公开接口：
 #   - class PluginInstallationQuery — 按宿主安装标识定位插件。
 #   - class PluginSettingsQuery / PluginSettingsUpdate — 内容与定义版本绑定的配置管理请求。
+#   - class PluginInstanceActionRequest — 绑定所选实例与运行时操作注册。
 # ============================================================
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from pydantic import JsonValue as PydanticJsonValue
@@ -44,3 +47,13 @@ class PluginSettingsUpdate(PluginSettingsQuery):
     expected_revision: StrictInt = Field(ge=0)
     key: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$")
     value: PydanticJsonValue
+
+
+class PluginInstanceActionRequest(PluginSettingsQuery):
+    """
+    将操作注册引用与可信主窗口传入的游戏根及实例目录名绑定。
+    """
+
+    action_ref: str = Field(pattern=r"^[0-9a-f]{32}$")
+    game_path: Path
+    version_id: str = Field(min_length=1, max_length=255)

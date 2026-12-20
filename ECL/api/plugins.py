@@ -27,6 +27,8 @@
 #       - plugin_panels_get(body) -> dict[str, Any] — 获取插件声明式面板定义。
 #       - plugin_panel_data(body) -> dict[str, Any] — 拉取面板列表与任务快照。
 #       - plugin_panel_action(body) -> dict[str, Any] — 执行面板按钮指向的命令。
+#       - plugin_instance_actions_get(body) -> dict[str, Any] — 查询实例概览的插件按钮。
+#       - plugin_instance_action_run(body) -> dict[str, Any] — 执行所选实例的插件操作。
 #       - plugin_technology_entries_get(body) -> dict[str, Any] — 聚合已启用插件声明的关于页技术栈条目。
 #       - plugin_get_settings(body) -> dict[str, Any] — 获取插件设置。
 #       - plugin_update_setting(body) -> dict[str, Any] — 更新插件设置。
@@ -47,10 +49,11 @@ from ECL.api.bridge import WebviewWindow
 from ECL.api.contracts import failure
 from ECL.api.plugin_models import (
     PluginInstallationQuery,
+    PluginInstanceActionRequest,
     PluginSettingsQuery,
     PluginSettingsUpdate,
 )
-from ECL.plugins.contracts import ProtocolError, _json_value
+from ECL.plugins.contracts import JsonValue, ProtocolError, _json_value
 from ECL.plugins.dependency_lock import PluginDependencyError
 from ECL.plugins.manager import PluginActionResult, PluginCommandError
 from ECL.plugins.package_archive import PluginPackageError
@@ -416,6 +419,65 @@ class PluginHandlers(_FrontendState):
             return failure("插件运行服务不可用", "PLUGIN_RUNTIME_UNAVAILABLE")
         groups = await asyncio.to_thread(self._collect_technology_entries, service)
         return {"success": True, "data": {"entries": groups}}
+
+    async def plugin_instance_actions_get(
+        self, body: dict[str, Any], webview_window: WebviewWindow = None
+    ) -> dict[str, Any]:
+        """
+        为主窗口收集各已启用 Worker 的实例按钮。
+
+        :param body: 空查询
+        :param webview_window: 原生调用窗口
+        :return: 当前可用按钮
+        """
+        try:
+            self._require_main_window(webview_window)
+            if body:
+                raise ProtocolError("实例操作查询参数无效", "PLUGIN_SCHEMA_INVALID")
+        except ProtocolError as exc:
+            return failure(str(exc), exc.error_code)
+        return {"success": True, "data": {"actions": await asyncio.to_thread(self._collect_instance_actions)}}
+
+    def _collect_instance_actions(self) -> list[dict[str, JsonValue]]:
+        service = self.plugins.worker_service
+        if service is None:
+            return []
+        actions: list[dict[str, JsonValue]] = []
+        for plugin in self.plugins.list_plugins():
+            if plugin.get("status") != "enabled":
+                continue
+            name = plugin["name"]
+            try:
+                registered = service.broker(name).instance_actions_view()
+            except (PluginRunError, ProtocolError):
+                continue
+            actions.extend({"plugin_name": name, **action} for action in registered)
+        return actions
+
+    async def plugin_instance_action_run(
+        self, body: dict[str, Any], webview_window: WebviewWindow = None
+    ) -> dict[str, Any]:
+        """
+        让主窗口执行当前实例的插件操作，并返回文本结果。
+
+        :param body: 插件、注册引用及当前实例
+        :param webview_window: 原生调用窗口
+        :return: 已校验消息或明确失败
+        """
+        try:
+            self._require_main_window(webview_window)
+            request = PluginInstanceActionRequest.model_validate(body)
+            service = self.plugins.worker_service
+            if service is None:
+                return failure("插件运行服务不可用", "PLUGIN_RUNTIME_UNAVAILABLE")
+            message = await asyncio.to_thread(
+                lambda: service.broker(request.plugin_name).run_instance_action(
+                    request.action_ref, request.game_path, request.version_id
+                )
+            )
+        except (PluginRunError, ProtocolError) as exc:
+            return failure(str(exc), exc.error_code)
+        return {"success": True, "data": {"message": message}}
 
     def _collect_technology_entries(self, service: Any) -> list[dict[str, Any]]:
         """

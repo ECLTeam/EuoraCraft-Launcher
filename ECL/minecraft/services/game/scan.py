@@ -121,8 +121,9 @@ class ScanCoordinator(_GameState):
             return "Vanilla"
         return value.strip()
 
-    @staticmethod
+    @classmethod
     def _normalize_scanned_version(
+        cls,
         game_path: Path,
         version_name: str,
         raw_info: Any,
@@ -157,12 +158,7 @@ class ScanCoordinator(_GameState):
         required_java_value = str(info.get("RequestJava") or "").strip()
         required_java = int(required_java_value) if required_java_value.isdigit() else None
         if required_java is None:
-            for document in metadata.documents:
-                java_version = document.get("javaVersion")
-                major = java_version.get("majorVersion") if isinstance(java_version, dict) else None
-                if isinstance(major, int) and not isinstance(major, bool) and major > 0:
-                    required_java = major
-                    break
+            required_java = cls._declared_required_java(metadata.documents)
         target = resolve_instance_target(game_path, version_name)
         return {
             "rootKey": target.root_key,
@@ -737,11 +733,9 @@ class ScanCoordinator(_GameState):
         """
         target = self.resolve_instance(game_path, version_id)
         metadata = InstanceMetadata.read(target.minecraft_root_path, target.instance_directory_name)
-        for document in metadata.documents:
-            java_version = document.get("javaVersion")
-            major = java_version.get("majorVersion") if isinstance(java_version, dict) else None
-            if isinstance(major, int) and not isinstance(major, bool) and major > 0:
-                return major
+        declared = self._declared_required_java(metadata.documents)
+        if declared is not None:
+            return declared
         raw = self._search_factory(target.minecraft_root_path).search_minecraft()
         info = raw.get(target.instance_directory_name) if isinstance(raw, dict) else None
         normalized = self._normalize_scanned_version(target.minecraft_root_path, target.instance_directory_name, info)
