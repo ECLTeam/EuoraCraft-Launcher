@@ -54,11 +54,13 @@ Issue 只报告问题。实施方案、开发流水账、测试清单和本地�
 
 1. 检出仓库并初始化子模块：`git clone --recurse-submodules`，或对已有仓库执行 `git submodule update --init --recursive`。
 2. 后端先安装 uv，再在主仓库执行 `uv sync --locked --extra dev`。`.python-version` 指定默认 Python 3.12。验证最低支持版本时可执行 `uv run --python 3.11 --locked --extra dev python -m pytest`。前端使用 Node.js 22 和 pnpm 10（`frontend/package.json` 固定为 10.34.4，建议用 `corepack enable` 对齐版本），在 `frontend` 执行 `pnpm install --frozen-lockfile`。 [uv 安装说明](https://docs.astral.sh/uv/getting-started/installation/)
-3. 先在 `frontend` 执行 `pnpm build` 生成 `frontend/dist`，再回主仓库执行 `uv run --locked --extra dev python main.py`。只调界面且不需要真实数据时，在 `frontend` 执行 `pnpm showcase`，用内置示例预览界面。`pnpm dev` 只启动前端开发服务器。
+3. 在主仓库执行 `uv run --locked --extra dev python tools/dev.py` 启动桌面联调。Vite 从本机 `127.0.0.1:5173` 开始监听，端口被占用时自动切换，桌面窗口会打开实际地址并支持热更新。关闭窗口或按 `Ctrl+C` 结束联调。开发数据默认保存在 `.ecl-dev/`，可追加 `--data-dir <路径>` 指定启动器数据目录。
 4. 子模块边界：`frontend`（EuoraCraft-Launcher.Frontend）与 `ECL/minecraft/game`（EuoraCraft-Launcher.Core）是独立仓库，内部代码改动提交到各自仓库，主仓库只更新子模块指针；两侧的提交与推送顺序按 [AGENTS.md](AGENTS.md) 第 8 节。
 5. 改动前先按 [AGENTS.md](AGENTS.md) 第 0 节确认需求与方案；未经确认不要直接提交实现。
 6. 提交信息使用中文 Conventional Commits（`feat`、`fix`、`perf`、`docs`、`style`、`refactor`、`test`、`chore`），例如 `fix: 修复更新弹窗重复提示`；一次提交只包含同一功能的相关文件。
 7. PR 按模板说明关联 Issue、具体改动、实际执行的检查和待完成事项。纯文档变更没有关联 Issue 时说明原因即可。Issue 或 PR 中的讨论不替代实施批准。
+
+验证静态构建时，在 `frontend` 执行 `pnpm build` 生成 `frontend/dist`，再回主仓库执行 `uv run --locked --extra dev python main.py`。只调界面且不需要真实数据时，在 `frontend` 执行 `pnpm showcase` 预览内置示例。`pnpm dev` 只启动前端开发服务器。
 
 ## 检查会在什么时候运行
 

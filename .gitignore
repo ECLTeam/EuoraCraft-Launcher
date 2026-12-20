@@ -46,6 +46,7 @@ frontend/.vite/
 /.vite/
 
 # Launcher runtime data
+/.ecl-dev/
 /ECL_data/
 /.minecraft/
 /ECL_Libs/
