@@ -1,6 +1,6 @@
-display_name: EuoraCraft Agent Workflow
-
-short_description: 强制 inspect→plan→code→test→commit→document 六步工作流，防止 vibe coding
+interface:
+  display_name: "EuoraCraft Agent Workflow"
+  short_description: "按 EuoraCraft 主仓库规范调研、确认方案、验证变更并完成本地交付"
 
 policy:
   allow_implicit_invocation: true

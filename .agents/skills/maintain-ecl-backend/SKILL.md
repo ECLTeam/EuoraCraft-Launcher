@@ -20,23 +20,17 @@ description: Maintain and refactor the EuoraCraft-Launcher (ECL启动器) Python
 
 6. 在组合根、外部请求、后台任务与资源生命周期边界记录可诊断日志，禁止记录令牌和密码。
 
-7. 运行 `scripts/audit_backend.py`，处理所有错误项。
-
-8. 运行 Ruff、`compileall` 和 pytest；涉及 `ECL/minecraft/game` 时同时检查子模块状态和测试。
+7. 按[主规范第 6 节](../../../AGENTS.md#6-测试与验收)选择检查与测试范围。
 
 ## 模块组织
 
-- 保持 `ECL/api`、`adapters`、`common`、`events`、`game`、`plugins`、`services`、`utils` 小写命名。
-
-- 优先把同一业务聚合服务保留在一个文件，例如账户聚合逻辑放在 `services/accounts.py`。
+- 按[主规范第 3.7 节](../../../AGENTS.md#37-后端分层边界)判断变更归属。账户域位于 `ECL/minecraft/services/account/`。
 
 - 仅当一个模块包含两个以上可独立演进、独立测试或拥有不同资源生命周期的职责时拆分。
 
 - 不为单个类、少量转发方法或“目录看起来整齐”单独建包。
 
-- `services/authlib.py` 可独立，因为它封装 Yggdrasil/Authlib 协议和令牌持久化；`avatars.py` 可独立，因为它封装图像与网络资源。
-
-- `services/game` 按目录扫描、安装任务和启动生命周期分组；外部只导入 `GameService`。
+- `ECL/minecraft/services/account/authlib.py` 封装 Yggdrasil/Authlib 协议；`ECL/minecraft/services/game/` 包含目录扫描、安装任务和启动生命周期等实现。
 
 - 主仓库只能从 `ECL.minecraft.game` 公共入口导入，不直接引用内部能力包。
 
@@ -78,7 +72,7 @@ description: Maintain and refactor the EuoraCraft-Launcher (ECL启动器) Python
 
 - 完整日志文件始终保留 `DEBUG` 记录；Debug 开关控制控制台详细程度，不应导致故障上下文从文件中消失。
 
-- 在依赖构造、缓存命中、任务创建/取消、插件加载顺序、进程启动和资源关闭处记录 Debug 日志。
+- 操作结果、缓存命中、轮询和长任务阶段日志按[主规范第 5 节](../../../AGENTS.md#5-面向人的操作日志)处理。
 
 - 日志使用参数化格式，禁止拼接或记录访问令牌、刷新令牌、密码、设备码和完整启动命令。
 
@@ -86,18 +80,6 @@ description: Maintain and refactor the EuoraCraft-Launcher (ECL启动器) Python
 
 ## 验收
 
-在仓库根目录执行：
-
-```powershell
-
-python .agents/skills/maintain-ecl-backend/scripts/audit_backend.py .
-
-python -m ruff check ECL tests
-
-python -m compileall -q ECL tests
-
-python -m pytest -q
-
-```
+按[主规范第 6 节](../../../AGENTS.md#6-测试与验收)确定定向或全量验证。涉及 Core 子模块时按该节覆盖子模块和主仓库的实际集成调用。
 
 只报告实际运行过的 Python 版本；目标版本语法检查不能冒充对应解释器上的完整 pytest。

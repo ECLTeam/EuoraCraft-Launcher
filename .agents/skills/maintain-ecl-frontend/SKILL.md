@@ -9,12 +9,12 @@ description: Maintain and standardize the EuoraCraft-Launcher (ECL启动器) Vue
 
 1. 先读需求涉及的 Vue、CSS、测试和设计令牌，不凭单张截图直接改样式。
 2. 从 [references/style-system.md](references/style-system.md) 选择页面原型、页面骨架组合和样式真源；先定骨架再写 DOM，不先写样式再补结构。
-3. 在 Showcase 浏览器中查看目标页和至少两个同类基准页；按 [references/browser-validation.md](references/browser-validation.md) 验收。
+3. 按[主规范第 6.3 节](../../../AGENTS.md#63-真实界面验收)核对受影响页面及状态。新增同类界面时与现有基准界面对照，可参考[浏览器验收操作](references/browser-validation.md)。
 4. 先修正信息架构、主表面、密度和对齐，再调整颜色、边框和动效。
 5. 复用现有 `UiButton`、`UiCard`、`UiInput`、`UiIcon`、`SectionLayout`、Naive UI 和设计令牌；公共 Ui 一律从 `@/components/ui` 导入，不直接引用目录内的 `.vue` 文件。
 6. 只给目标 feature 增加必要的 scoped 样式；不要用全局覆盖补救局部布局。
-7. 检查浅色、深色、背景图片和窄窗口；交互页还要检查空闲、加载、错误、成功和禁用状态。
-8. 格式化改动文件，并运行相称的 lint、类型检查、测试和 Showcase 构建。
+7. 按受影响范围核对主题、视口和交互状态，覆盖本次改动涉及的空闲、加载、错误、成功或禁用状态。
+8. 按本文的验收入口选择检查和构建范围。
 
 ## 决策顺序
 
@@ -70,32 +70,4 @@ description: Maintain and standardize the EuoraCraft-Launcher (ECL启动器) Vue
 
 ## 验收
 
-在 `frontend/` 执行：
-
-```powershell
-pnpm exec prettier --check <changed-files>
-pnpm lint
-pnpm check:design
-pnpm check:page-root
-pnpm typecheck
-pnpm test
-pnpm build:showcase
-```
-
-布局和宽度改动另跑视觉回归，它比对四个基准页面与基线：
-
-```powershell
-$env:PLAYWRIGHT_CHANNEL = 'msedge'
-python tests/browser/test_visual.py
-```
-
-确认差异都是预期改动后才用 `--update` 重建基线，不吸收无关的页面高度或环境漂移。
-
-样式和布局改动必须在真实浏览器查看，jsdom 单测不计算布局，不能作为宽度和间距的验收依据。启动 `pnpm dev` 后逐页核对：
-
-- 960×600 与默认窗口下主表面左右边界一致、无水平滚动；
-- 同一页面不同标签页切换时宽度不跳变；
-- 列表末项与主要操作可滚动到达；
-- Classic / Folia × 亮暗，以及带背景图片时的表面可读性。
-
-测试范围可以先针对 feature，但交付前至少运行类型检查和 Showcase 构建。报告现有无关警告，不要为通过检查改动用户的无关文件。
+按[主规范第 6 节](../../../AGENTS.md#6-测试与验收)选择定向或全量检查，判断是否需要构建，并在真实浏览器或启动器验收受影响流程。需要复查已有截图基线时，在 `frontend/` 使用 `pnpm test:visual`。确认差异都是预期改动后再更新对应基线。

@@ -1,171 +1,29 @@
-# 编码规范与复用原则
-
-## 核心原则：先找再写
-
-编写任何新代码前，先搜索项目中是否已有类似功能的实现。以下是不应重复造轮子的场景：
-
-### 后端
-
-| 若你需要 | 先看这里 |
-
-|----------|----------|
-
-| 文件读写 | `ECL/utils/files.py` |
-
-| 网络请求 | `ECL/utils/network.py` |
-
-| 日志 | `ECL/utils/logging.py` 的 `get_logger()` |
-
-| 错误类型 | `ECL/utils/errors.py` |
-
-| 配置读写 | `ECL/utils/config.py` |
-
-| IPC 输入模型 | `ECL/api/models.py` |
-
-| IPC 命令注册 | `ECL/api/registry.py` |
-
-| 事件发布/订阅 | `ECL/events/event_bus.py` |
-
-| 依赖注入 | `ECL/application.py` 的 `ApplicationContext` |
-
-| 路径解析 | `ECL/common/runtime.py` |
-
-### 前端
-
-| 若你需要 | 先看这里 |
-
-|----------|----------|
-
-| 按钮 | `UiButton` |
-
-| 输入框 | `UiInput` |
-
-| 卡片 | `UiCard` |
-
-| 图标 | `UiIcon` (lucide icons) |
-
-| 布局 | `SectionLayout` |
-
-| 页面布局模式 | `frontend/src/styles/tokens.css` |
-
-| API 调用 | `features/*/api/*.ts` |
-
-| 响应式状态 | `composables/*.ts` |
-
-| 工具函数 | `utils/*.ts` |
-
-| i18n 键 | `i18n/locales/*.json` |
-
-| 类型定义 | `types/api.ts` |
-
-## 模块组织原则
-
-### 后端 (`ECL/`)
-
-- `ECL/api/` — 只放 IPC 命令处理函数，不包含业务逻辑。业务逻辑调用 `services/` 或 `game/`。
-
-- `ECL/services/` — 业务聚合服务，一个文件一个聚合边界。例如 `services/accounts.py` 聚合账户所有操作。
-
-- `ECL/plugins/` — 插件框架和内置扩展点。每个扩展点一个文件（如 `launch_hooks.py`、`network.py`）。
-
-- `ECL/utils/` — 无业务归属的技术能力。不创建 `helpers.py`、`misc.py`、`common_utils.py`。
-
-- `ECL/common/` — 跨模块共享的配置和运行时信息。不包含业务逻辑。
-
-- `ECL/events/` — 事件总线定义。不包含业务逻辑。
-
-拆分规则：
-
-- 仅当模块包含两个以上可独立演进、独立测试或拥有不同资源生命周期的职责时拆分。
-
-- 不为单个类、少量转发方法或"目录看起来整齐"单独建包。
-
-- 新增模块前，先问自己：这个模块是否会被多个地方 import？如果是，放在 utils 还是 services？
-
-### 前端 (`frontend/src/`)
-
-- `features/` — 按功能域组织，每个域包含 `api/`、`components/`、`composables/`。
-
-- `components/` — 跨功能域共享的通用组件。
-
-- `composables/` — 跨功能域共享的组合式函数。
-
-- `utils/` — 纯工具函数，无 Vue 依赖。
-
-- `views/` — 页面级组件，不应包含业务逻辑。
-
-- `types/` — TypeScript 类型定义，与后端 DTO 对齐。
-
-## 命名约定
-
-### 后端 (Python)
-
-| 类别 | 规范 | 示例 |
-
-|------|------|------|
-
-| 模块名 | 小写蛇形 | `game_service.py` |
-
-| 类名 | PascalCase | `GameService` |
-
-| 函数/方法 | 小写蛇形 | `launch_game()` |
-
-| 私有方法 | 单下划线前缀 | `_validate_version()` |
-
-| 常量 | 大写蛇形 | `MAX_RETRY_COUNT` |
-
-| 异常 | PascalCase + Error 后缀 | `GameLaunchError` |
-
-### 前端 (TypeScript)
-
-| 类别 | 规范 | 示例 |
-
-|------|------|------|
-
-| 文件名 | kebab-case | `instance-runtime-api.ts` |
-
-| 组件名 | PascalCase + .vue | `InstanceDetailModal.vue` |
-
-| 接口/类型 | PascalCase | `InstanceProfile` |
-
-| 函数 | camelCase | `fetchInstanceList()` |
-
-| API 函数 | camelCase + Api 后缀 | `launchGameApi()` |
-
-| composable | camelCase + use 前缀 | `useInstanceList()` |
-
-## Python 风格细节
-
-- 缩进 4 空格，行宽 120。
-
-- 引号使用双引号（与 ruff 配置一致）。
-
-- import 顺序：future → 标准库 → 第三方 → 第一方 → 本地文件夹。
-
-- 公有方法必须写中文 Docstring，说明"为什么存在、输入约束、返回语义、异常"。
-
-- 私有方法如果算法复杂同样需要 Docstring。
-
-- 不要写没有信息的单行 Docstring（如 `"""获取配置。"""`）。
-
-- 类型注解必须完整，禁止使用 `Any` 作为参数或返回值类型（与 Pydantic 模型交互的边界除外）。
-
-## TypeScript 风格细节
-
-- 缩进 2 空格，行宽由 prettier 管理。
-
-- 使用 `interface` 而非 `type` 定义对象类型。
-
-- 组件 props 使用 TS 接口 + `defineProps<>()` 泛型，不使用运行时声明。
-
-- 禁止 `any`，优先 `unknown` 再类型收窄。
-
-- 异步函数必须标注返回类型，不依赖隐式推断。
-
-## 文件边界
-
-- 一个文件不超过 500 行（后端）或 400 行（前端）。超过时考虑拆分职责。
-
-- 一个函数不超过 60 行。超过时考虑提取辅助函数。
-
-- 一个组件不超过 400 行模板。超过时考虑拆分子组件。
+# 代码入口速查
+
+先查目标功能的现有实现、直接调用方和测试，再决定在哪里修改。下表列的是常用入口，编码规范见根 [AGENTS.md](../../../../AGENTS.md) 和 [前端目录规则](../../../../frontend/AGENTS.md)。
+
+## 主仓库后端
+
+| 需要处理的事项 | 先看这里 |
+| --- | --- |
+| 原子写入和目录删除 | [ECL/utils/files.py](../../../../ECL/utils/files.py) |
+| 游戏下载代理、幂等 GET 重试 | [ECL/utils/network.py](../../../../ECL/utils/network.py) |
+| 通用日志和领域异常 | [ECL/utils/logging.py](../../../../ECL/utils/logging.py)、[ECL/utils/errors.py](../../../../ECL/utils/errors.py) |
+| JSON 配置读写 | [ECL/utils/config.py](../../../../ECL/utils/config.py) 的 `ConfigStore` |
+| 进程内事件订阅与分发 | [ECL/utils/event_bus.py](../../../../ECL/utils/event_bus.py) 的 `EventBus` |
+| 运行时应用、资源和数据目录 | [ECL/utils/app_paths.py](../../../../ECL/utils/app_paths.py) 的 `get_runtime_info()` |
+| 服务装配 | [ECL/application.py](../../../../ECL/application.py) 的 `ApplicationContext` |
+| IPC 请求和命令注册 | [ECL/api/models.py](../../../../ECL/api/models.py)、所属模块的请求模型及 [ECL/api/registry.py](../../../../ECL/api/registry.py) |
+
+判断后端归属时先读[主规范第 3.7 节](../../../../AGENTS.md#37-后端分层边界)，区分内核、Minecraft 领域和 IPC 边界。
+
+## 前端子模块
+
+| 需要处理的事项 | 先看这里 |
+| --- | --- |
+| 按钮、输入框、卡片、图标等公共控件 | [frontend/src/components/ui/index.ts](../../../../frontend/src/components/ui/index.ts)，业务调用通过 `@/components/ui` 导入 |
+| 页面和分区布局 | [ECL 设计规范](../../../../frontend/docs/ECL_DESIGN_SYSTEM.md)、[SectionLayout.vue](../../../../frontend/src/components/layout/SectionLayout.vue) |
+| 公共页面样式和主题变量 | [common.css](../../../../frontend/src/styles/common.css)、[tokens.css](../../../../frontend/src/styles/tokens.css) |
+| 功能 API 与共享 IPC 类型 | 所属 [feature](../../../../frontend/src/features/) 的 `api/`、[frontend/src/types/api.ts](../../../../frontend/src/types/api.ts) |
+| 响应式状态与共享工具 | 先看所属 feature，再看 [frontend/src/composables/](../../../../frontend/src/composables/) 和 [frontend/src/utils/](../../../../frontend/src/utils/) |
+| 国际化入口和语言文件 | [frontend/src/i18n/index.ts](../../../../frontend/src/i18n/index.ts)、[frontend/src/i18n/locales/](../../../../frontend/src/i18n/locales/) |
