@@ -47,10 +47,10 @@ Issues = "https://github.com/ECLTeam/EuoraCraft-Launcher/issues"
 [project.optional-dependencies]
 dev = [
     "pip-audit==2.10.1",
-    "playwright==1.65.2",
+    "playwright==1.66.1",
     # 与 .github/workflows/ruff.yml 保持同一版本：ruff 升级可能引入新规则，
     # 浮动版本会让无关提交突然变红。升级时两处同步修改。
-    "ruff==0.17.5",
+    "ruff==0.17.8",
     "pytest>=8.0",
     "pytest-asyncio>=0.24.0",
     "pyinstaller>=6.8.0",
@@ -59,7 +59,7 @@ dev = [
     "debugpy>=1.8.0",
     "ipython>=8.20.0",
     "pip-tools>=7.4.0",
-    "uv==0.13.8"
+    "uv==0.14.0"
 ]
 
 [tool.setuptools.packages.find]
